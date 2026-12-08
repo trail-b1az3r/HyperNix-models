@@ -1,4 +1,5 @@
 name: tests
+run-name: Python package tests
 
 on:
   push:
