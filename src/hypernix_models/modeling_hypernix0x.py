@@ -113,6 +113,14 @@ class HyperNix0xForCausalLM(PreTrainedModel):
         ):
             if value is not None:
                 call[key] = value
+        # HyperNix native implementations may name this argument attn_mask.
+        if "attention_mask" in call:
+            try:
+                parameters = inspect.signature(self.backend.forward).parameters
+                if "attention_mask" not in parameters and "attn_mask" in parameters:
+                    call["attn_mask"] = call.pop("attention_mask")
+            except (AttributeError, TypeError, ValueError):
+                pass
         output = self._call_backend(**call)
 
         if isinstance(output, CausalLMOutputWithPast):
