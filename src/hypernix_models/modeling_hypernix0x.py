@@ -62,6 +62,7 @@ class HyperNix0xForCausalLM(PreTrainedModel):
 
         backend = load_backend(pretrained_model_name_or_path, **hub_kwargs, **kwargs)
         wrapped = cls(config, backend=backend)
+        wrapped.eval()
         if torch_dtype not in (None, "auto"):
             dtype = getattr(torch, str(torch_dtype).replace("torch.", ""), torch_dtype)
             if not isinstance(dtype, torch.dtype):
@@ -153,7 +154,7 @@ class HyperNix0xForCausalLM(PreTrainedModel):
         getter = getattr(self.backend, "get_input_embeddings", None)
         if getter:
             return getter()
-        for name in ("embed_tokens", "tok_embeddings", "wte", "embedding"):
+        for name in ("embed", "embed_tokens", "tok_embeddings", "wte", "embedding"):
             module = getattr(self.backend, name, None)
             if isinstance(module, torch.nn.Module):
                 return module
