@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hypernix-models"
+version = "0.1.0"
+description = "Transformers compatibility adapters for native HyperNix0x language models"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+authors = [{ name = "HyperNix contributors" }]
+dependencies = [
+  "torch>=2.2",
+  "transformers>=4.45",
+  "huggingface-hub>=0.25",
+  "safetensors>=0.4",
+]
+
+[project.optional-dependencies]
+eval = ["lm-eval>=0.4.5"]
+dev = ["pytest>=8", "ruff>=0.6", "build>=1.2"]
+
+[project.urls]
+Homepage = "https://github.com/trail-b1az3r/HyperNix-models"
+Repository = "https://github.com/trail-b1az3r/HyperNix-models"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hypernix_models"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
