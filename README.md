@@ -7,7 +7,7 @@ A standalone Python 3.12+ compatibility package that exposes native HyperNix0x l
 ## Install
 
 ```bash
-python3.12 -m pip install "hypernix-models"
+python3.12 -m pip install "git+https://github.com/trail-b1az3r/HyperNix-models.git"
 ```
 
 For a source checkout:
@@ -16,7 +16,13 @@ For a source checkout:
 python3.12 -m pip install .
 ```
 
-The package depends on upstream `transformers` and `torch`, and discovers the HyperNix runtime at load time. Install the HyperNix runtime that can read the checkpoint you intend to evaluate.
+The package depends on upstream `transformers` and `torch`, and discovers the HyperNix runtime at load time. Install the HyperNix runtime that can read the checkpoint you intend to evaluate:
+
+```bash
+python3.12 -m pip install hypernix
+```
+
+Once a release is published to PyPI, the shorter `pip install hypernix-models` command will be available.
 
 ## Register the model types
 
