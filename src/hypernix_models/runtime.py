@@ -73,6 +73,11 @@ def _load_native(checkpoint: Path, config_data: dict[str, Any], **kwargs: Any):
                 "The installed HyperNix runtime is missing the native 0xV3 loader "
                 "(hypernix.models.brewer_adapter)."
             ) from exc
+    elif arch.startswith("hypernix0x-v4") or arch.startswith("hypernix0x_v4"):
+        raise RuntimeError(
+            f"Architecture {arch!r} is recognized as metadata but has no native "
+            "Transformers adapter in this release. Refusing to route it through AutoModel."
+        )
     else:
         loader = getattr(hypernix, "load_snapshot", None)
         if loader is None:
