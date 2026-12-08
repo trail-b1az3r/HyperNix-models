@@ -67,7 +67,7 @@ def _load_native(checkpoint: Path, config_data: dict[str, Any], **kwargs: Any):
                     "Upgrade HyperNix to a release that implements this 0xV3 variant."
                 )
             adapter = importlib.import_module("hypernix.models.brewer_adapter")
-            loaded = adapter.load(checkpoint, **kwargs)
+            loaded = adapter.load(checkpoint, device=kwargs.get("device"))
         except (ImportError, AttributeError) as exc:
             raise RuntimeError(
                 "The installed HyperNix runtime is missing the native 0xV3 loader "
