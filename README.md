@@ -35,7 +35,7 @@ model = AutoModelForCausalLM.from_pretrained(
     config=config,
     trust_remote_code=False,
     torch_dtype="auto",
-    device_map="auto",
+    device_map="auto",  # single-device placement; not multi-GPU sharding
 )
 ```
 
@@ -76,7 +76,7 @@ The wrapper uses the installed HyperNix runtime to construct the real architectu
 
 - `config`, `device`, `dtype`, `parameters()` and `get_input_embeddings()`
 - causal-LM `forward()` returning `CausalLMOutputWithPast`
-- standard Transformers `generate()` via the model's generation interface
+- standard Transformers `generate()` via the model's generation interface (full-prefix recomputation fallback when the backend has no cache adapter)
 - `from_pretrained()` for local paths and Hub model IDs
 
 No custom Transformers fork is installed or modified.
@@ -86,6 +86,7 @@ No custom Transformers fork is installed or modified.
 - A model's tokenizer, chat template, special tokens and generation configuration still come from its checkpoint or tokenizer repository.
 - The HyperNix runtime must support the checkpoint's exact architecture and tensor format. This package is an interoperability layer, not a substitute for the architecture implementation.
 - For reproducible evaluation, record the HyperNix runtime version, Transformers version, model revision, tokenizer revision, dtype and device settings.
+- `device_map="auto"` currently selects one available device; it does not shard the native backend across multiple GPUs.
 - The first scaffold release should be treated as experimental until integration tests pass against real V3/V3.2/V3.3/V4 checkpoints and lm-eval tasks.
 
 ## Development
