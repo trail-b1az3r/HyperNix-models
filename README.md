@@ -19,7 +19,7 @@ python3.12 -m pip install .
 The package depends on upstream `transformers` and `torch`, and discovers the HyperNix runtime at load time. Install the HyperNix runtime that can read the checkpoint you intend to evaluate:
 
 ```bash
-python3.12 -m pip install hypernix
+python3.12 -m pip install "git+https://github.com/trail-b1az3r/HyperNix-pip.git"
 ```
 
 Once a release is published to PyPI, the shorter `pip install hypernix-models` command will be available.
