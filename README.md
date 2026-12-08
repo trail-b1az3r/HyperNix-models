@@ -47,24 +47,13 @@ The checkpoint's `config.json` must identify its architecture using one of the s
 python3.12 -m pip install "lm-eval"
 ```
 
-After installing the package and importing it in the Python process, use the standard HF backend:
+Use the included launcher so registration happens inside the evaluation process:
 
 ```bash
 python3.12 -c 'import hypernix_models; from lm_eval import evaluator; print("HyperNix model types registered")'
 ```
 
-For the harness CLI, ensure the process imports `hypernix_models` before the HF model is constructed. One simple option is a small launcher:
-
-```python
-# eval_hypernix.py
-import hypernix_models  # noqa: F401
-from lm_eval.__main__ import cli_evaluate
-
-if __name__ == "__main__":
-    cli_evaluate()
-```
-
-Then run the normal `lm_eval` arguments through that launcher. Exact task and device options remain those of lm-evaluation-harness.
+The launcher imports the adapter before lm-eval constructs its Hugging Face model. It avoids relying on a custom Transformers build or a remote-code model implementation.
 
 ## Supported architecture identifiers
 
