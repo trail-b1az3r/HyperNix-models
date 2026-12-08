@@ -35,7 +35,7 @@ def prepare_checkpoint(source: str, output: str, *, revision: str | None = None,
     if arch.startswith("hypernix0x-v3") or arch.startswith("hypernix0x_v3"):
         model_type = "hypernix0x_v3"
     elif arch.startswith("hypernix0x-v4") or arch.startswith("hypernix0x_v4"):
-        model_type = "hypernix0x_v4"
+        raise ValueError("This release does not yet provide a native V4 model adapter.")
     elif config.get("model_type"):
         model_type = str(config["model_type"])
     else:
