@@ -1,9 +1,7 @@
 """Transformers-facing causal-LM adapter for native HyperNix models."""
-
 from __future__ import annotations
 
 import inspect
-from typing import Any
 
 import torch
 from transformers import PreTrainedModel
@@ -14,7 +12,7 @@ from .runtime import load_backend
 
 
 class HyperNix0xForCausalLM(PreTrainedModel):
-    """Wrap a native HyperNix model in the standard Transformers model API."""
+    """Expose a native HyperNix model through the Transformers causal-LM API."""
 
     config_class = HyperNix0xConfig
     base_model_prefix = "hypernix"
@@ -29,122 +27,106 @@ class HyperNix0xForCausalLM(PreTrainedModel):
 
     @classmethod
     def from_pretrained(cls, pretrained_model_name_or_path, *model_args, config=None, **kwargs):
-        """Load weights through HyperNix's native checkpoint reader."""
         if model_args:
-            raise TypeError("HyperNix0xForCausalLM accepts config by keyword only")
+            raise TypeError("Pass the config using config=; positional model arguments are unsupported")
         if config is None:
             from transformers import AutoConfig
             config = AutoConfig.from_pretrained(
                 pretrained_model_name_or_path,
                 trust_remote_code=False,
+                revision=kwargs.get("revision"),
+                cache_dir=kwargs.get("cache_dir"),
+                token=kwargs.get("token"),
+                local_files_only=kwargs.get("local_files_only", False),
             )
-        # These are Transformers placement/loading options, not HyperNix
-        # checkpoint-reader options. Keep device placement explicit afterward.
+
         torch_dtype = kwargs.pop("torch_dtype", kwargs.pop("dtype", None))
         device_map = kwargs.pop("device_map", None)
-        low_cpu_mem_usage = kwargs.pop("low_cpu_mem_usage", None)
         trust_remote_code = kwargs.pop("trust_remote_code", False)
         if trust_remote_code:
             raise ValueError("HyperNix models do not require trust_remote_code=True")
-        kwargs.pop("revision", None)
-        kwargs.pop("cache_dir", None)
-        kwargs.pop("token", None)
-        kwargs.pop("use_safetensors", None)
-        kwargs.pop("local_files_only", None)
-        kwargs.pop("force_download", None)
-        kwargs.pop("resume_download", None)
-        kwargs.pop("proxies", None)
-        kwargs.pop("subfolder", None)
-        kwargs.pop("attn_implementation", None)
-        kwargs.pop("quantization_config", None)
-        kwargs.pop("max_memory", None)
-        kwargs.pop("offload_folder", None)
-        kwargs.pop("offload_state_dict", None)
-        kwargs.pop("ignore_mismatched_sizes", None)
-        kwargs.pop("output_loading_info", None)
-        kwargs.pop("weights_only", None)
 
-        backend = load_backend(pretrained_model_name_or_path, **kwargs)
+        hub_keys = {
+            "revision", "cache_dir", "token", "local_files_only",
+            "force_download", "subfolder",
+        }
+        hub_kwargs = {key: kwargs.pop(key) for key in list(kwargs) if key in hub_keys}
+        # Options handled by Transformers but not by the native snapshot loader.
+        for key in (
+            "use_safetensors", "resume_download", "proxies", "attn_implementation",
+            "quantization_config", "max_memory", "offload_folder", "offload_state_dict",
+            "ignore_mismatched_sizes", "output_loading_info", "weights_only",
+            "low_cpu_mem_usage",
+        ):
+            kwargs.pop(key, None)
+
+        backend = load_backend(pretrained_model_name_or_path, **hub_kwargs, **kwargs)
         wrapped = cls(config, backend=backend)
         if torch_dtype not in (None, "auto"):
             dtype = getattr(torch, str(torch_dtype).replace("torch.", ""), torch_dtype)
-            if isinstance(dtype, torch.dtype):
-                wrapped.to(dtype=dtype)
-        if device_map not in (None, "auto"):
+            if not isinstance(dtype, torch.dtype):
+                raise ValueError(f"Unsupported torch_dtype: {torch_dtype!r}")
+            wrapped.to(dtype=dtype)
+
+        if device_map == "auto":
+            # A single-device fallback is deterministic and avoids pretending
+            # Accelerate sharding works on a wrapped non-HF backend.
+            wrapped.to(torch.device("cuda:0" if torch.cuda.is_available() else "cpu"))
+        elif device_map is not None:
             if isinstance(device_map, str):
-                raise ValueError(
-                    "String device_map values require Accelerate dispatch support; "
-                    "load normally and call model.to(device), or install accelerate "
-                    "and use device_map='auto' once backend dispatch is supported."
-                )
-            if isinstance(device_map, dict):
-                wrapped.to(next(iter(device_map.values())))
+                wrapped.to(torch.device(device_map))
+            elif isinstance(device_map, dict) and device_map:
+                target = next(iter(device_map.values()))
+                if target not in ("disk", "cpu"):
+                    wrapped.to(target)
+            else:
+                raise ValueError("Unsupported device_map for the HyperNix adapter")
         return wrapped
 
     def _call_backend(self, **kwargs):
         if self.backend is None:
-            raise RuntimeError(
-                "No native HyperNix backend is attached. Load with from_pretrained()."
-            )
+            raise RuntimeError("No native HyperNix backend is attached; use from_pretrained().")
         forward = self.backend.forward if hasattr(self.backend, "forward") else self.backend
         try:
             signature = inspect.signature(forward)
-            if not any(p.kind == inspect.Parameter.VAR_KEYWORD for p in signature.parameters.values()):
-                kwargs = {k: v for k, v in kwargs.items() if k in signature.parameters}
+            accepts_kwargs = any(
+                p.kind == inspect.Parameter.VAR_KEYWORD
+                for p in signature.parameters.values()
+            )
+            if not accepts_kwargs:
+                kwargs = {key: value for key, value in kwargs.items() if key in signature.parameters}
         except (TypeError, ValueError):
             pass
         return self.backend(**kwargs)
 
     def forward(
-        self,
-        input_ids=None,
-        attention_mask=None,
-        position_ids=None,
-        past_key_values=None,
-        inputs_embeds=None,
-        labels=None,
-        use_cache=None,
-        output_attentions=None,
-        output_hidden_states=None,
-        return_dict=True,
-        **kwargs,
+        self, input_ids=None, attention_mask=None, position_ids=None,
+        past_key_values=None, inputs_embeds=None, labels=None, use_cache=None,
+        output_attentions=None, output_hidden_states=None, return_dict=True, **kwargs,
     ):
         call = dict(kwargs)
-        if input_ids is not None:
-            call["input_ids"] = input_ids
-        if attention_mask is not None:
-            call["attention_mask"] = attention_mask
-        if position_ids is not None:
-            call["position_ids"] = position_ids
-        if past_key_values is not None:
-            call["past_key_values"] = past_key_values
-        if inputs_embeds is not None:
-            call["inputs_embeds"] = inputs_embeds
-        if labels is not None:
-            call["labels"] = labels
-        if use_cache is not None:
-            call["use_cache"] = use_cache
+        for key, value in (
+            ("input_ids", input_ids), ("attention_mask", attention_mask),
+            ("position_ids", position_ids), ("past_key_values", past_key_values),
+            ("inputs_embeds", inputs_embeds), ("labels", labels), ("use_cache", use_cache),
+            ("output_attentions", output_attentions), ("output_hidden_states", output_hidden_states),
+        ):
+            if value is not None:
+                call[key] = value
         output = self._call_backend(**call)
 
         if isinstance(output, CausalLMOutputWithPast):
             result = output
-        elif isinstance(output, dict):
+        elif isinstance(output, dict) or hasattr(output, "logits"):
+            get = output.get if isinstance(output, dict) else lambda key, default=None: getattr(output, key, default)
             result = CausalLMOutputWithPast(
-                loss=output.get("loss"),
-                logits=output.get("logits"),
-                past_key_values=output.get("past_key_values", output.get("cache")),
-                hidden_states=output.get("hidden_states"),
-                attentions=output.get("attentions"),
+                loss=get("loss"),
+                logits=get("logits"),
+                past_key_values=get("past_key_values", get("cache")),
+                hidden_states=get("hidden_states"),
+                attentions=get("attentions"),
             )
-        elif hasattr(output, "logits"):
-            result = CausalLMOutputWithPast(
-                loss=getattr(output, "loss", None),
-                logits=output.logits,
-                past_key_values=getattr(output, "past_key_values", None),
-                hidden_states=getattr(output, "hidden_states", None),
-                attentions=getattr(output, "attentions", None),
-            )
-        elif isinstance(output, (tuple, list)):
+        elif isinstance(output, (tuple, list)) and output:
             result = CausalLMOutputWithPast(
                 loss=output[0] if labels is not None and len(output) > 1 else None,
                 logits=output[1] if labels is not None and len(output) > 1 else output[0],
@@ -155,9 +137,7 @@ class HyperNix0xForCausalLM(PreTrainedModel):
 
         if result.logits is None:
             raise RuntimeError("HyperNix backend did not return logits")
-        if not return_dict:
-            return tuple(v for v in result.to_tuple() if v is not None)
-        return result
+        return result if return_dict else tuple(value for value in result.to_tuple() if value is not None)
 
     def get_input_embeddings(self):
         if self.backend is None:
@@ -166,19 +146,16 @@ class HyperNix0xForCausalLM(PreTrainedModel):
         if getter:
             return getter()
         for name in ("embed_tokens", "tok_embeddings", "wte", "embedding"):
-            value = getattr(self.backend, name, None)
-            if isinstance(value, torch.nn.Module):
-                return value
+            module = getattr(self.backend, name, None)
+            if isinstance(module, torch.nn.Module):
+                return module
         return None
 
     def set_input_embeddings(self, value):
-        if self.backend is None:
-            raise RuntimeError("Backend is not loaded")
         setter = getattr(self.backend, "set_input_embeddings", None)
-        if setter:
-            setter(value)
-            return
-        raise NotImplementedError("This HyperNix backend does not expose embedding replacement")
+        if setter is None:
+            raise NotImplementedError("This HyperNix backend does not expose embedding replacement")
+        setter(value)
 
     def get_output_embeddings(self):
         if self.backend is None:
@@ -187,8 +164,10 @@ class HyperNix0xForCausalLM(PreTrainedModel):
         return getter() if getter else getattr(self.backend, "lm_head", None)
 
     def prepare_inputs_for_generation(self, input_ids, **kwargs):
-        # Correctness-first fallback. A backend may implement its own cache-aware
-        # preparation; otherwise recompute the complete prefix each generation step.
         if self.backend is not None and hasattr(self.backend, "prepare_inputs_for_generation"):
             return self.backend.prepare_inputs_for_generation(input_ids, **kwargs)
+        # Safe fallback: recompute the entire prefix when backend cache support
+        # has not been explicitly exposed.
+        kwargs.pop("past_key_values", None)
+        kwargs.pop("cache_position", None)
         return {"input_ids": input_ids, **kwargs}
